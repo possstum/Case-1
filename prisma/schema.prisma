@@ -1,0 +1,342 @@
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "linux-musl-arm64-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// -----------------------------------------------------------------------------
+// Auth.js Models
+// -----------------------------------------------------------------------------
+
+model User {
+  id            String    @id @default(cuid())
+  name              String?
+  email             String?   @unique
+  emailVerified     DateTime?
+  preferredLanguage String    @default("en")
+  password      String?
+  image         String?
+  accounts      Account[]
+  sessions      Session[]
+  
+  // Custom Domain Relations
+  likes         Like[]
+  playlists     Playlist[]
+  playHistory   PlayHistory[]
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// -----------------------------------------------------------------------------
+// Domain Models
+// -----------------------------------------------------------------------------
+
+model ReleaseItem {
+  id             String   @id @default(cuid())
+  title          String
+  artist         String
+  canonicalTitle String   @default("")
+  canonicalArtist String  @default("")
+  coverUrl       String?
+  release        DateTime?
+  
+  variants        ReleaseSourceVariant[]
+  likes           Like[]
+  playHist        PlayHistory[]
+  playlistT       PlaylistTrack[]
+  missingInMarket MissingInMarket[]
+  tracklistSnapshots ReleaseTracklistSnapshot[]
+  missingTracksInMarket MissingTracksInMarket[]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model ReleaseSourceVariant {
+  id              String      @id @default(cuid())
+  releaseItemId   String
+  sourceProvider  String      // Legacy provider field
+  sourceId        String      // Legacy source ID
+  url             String?
+  provider        String?
+  providerId      String?
+  externalUrl     String?
+  market          String?
+  durationMs      Int?
+  isrc            String?
+  upc             String?
+  isPlayable      Boolean     @default(false)
+  streamType      String?
+  streamUrl       String?
+  streamExpiresAt DateTime?
+  title           String?
+  artist          String?
+  coverUrl        String?
+  
+  releaseItem     ReleaseItem @relation(fields: [releaseItemId], references: [id], onDelete: Cascade)
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  @@unique([sourceProvider, sourceId])
+  @@unique([provider, providerId, market])
+  @@index([provider, providerId])
+}
+
+model YandexPresenceCache {
+  id              String   @id @default(cuid())
+  trackId         String   @unique // Yandex Music Track ID
+  isAvailable     Boolean  @default(true)
+  lastChecked     DateTime @default(now())
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model AvailabilityCache {
+  id         String   @id @default(cuid())
+  provider   String
+  providerId String
+  market     String
+  status     String
+  checkedAt  DateTime
+  source     String
+  reason     String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([provider, providerId, market])
+  @@index([market, status, checkedAt(sort: Desc)])
+}
+
+model StreamResolveCache {
+  id         String   @id @default(cuid())
+  provider   String
+  providerId String
+  streamType String
+  streamUrl  String
+  expiresAt  DateTime
+  resolvedAt DateTime
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@unique([provider, providerId, streamType, streamUrl])
+  @@index([expiresAt])
+}
+
+model CatalogCandidate {
+  id            String   @id @default(cuid())
+  externalId    String
+  provider      String
+  title         String
+  artist        String
+  isrc          String?
+  upc           String?
+  releaseDate   DateTime?
+  discoveredFrom String
+  discoveredAt  DateTime
+  createdAt     DateTime @default(now())
+
+  @@unique([provider, externalId, discoveredFrom])
+  @@index([discoveredAt(sort: Desc)])
+}
+
+model MissingInMarket {
+  id           String      @id @default(cuid())
+  releaseItemId String
+  homeMarket   String
+  compareMarketsKey String @default("US,GB,DE")
+  missingPlatforms String[] @default([])
+  evidenceMode String      @default("confirmed")
+  evidenceReason String?
+  policyConfidence String?
+  policyScore  Float?
+  evidencePayload Json?
+  computedAt   DateTime    @default(now())
+  source       String      @default("legacy")
+  firstSeenAt  DateTime    @default(now())
+  lastSeenAt   DateTime    @default(now())
+  score        Float
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  releaseItem  ReleaseItem @relation(fields: [releaseItemId], references: [id], onDelete: Cascade)
+
+  @@unique([releaseItemId, homeMarket])
+  @@index([homeMarket, score(sort: Desc), lastSeenAt(sort: Desc)])
+  @@index([homeMarket, compareMarketsKey, score(sort: Desc), computedAt(sort: Desc)])
+  @@index([homeMarket, compareMarketsKey, evidenceMode, score(sort: Desc), computedAt(sort: Desc)])
+  @@index([homeMarket, compareMarketsKey, evidenceMode, policyConfidence, score(sort: Desc), computedAt(sort: Desc)])
+}
+
+enum ReleaseTracklistProvider {
+  yandex_ru
+  musicbrainz
+}
+
+model ReleaseTracklistSnapshot {
+  id            String                  @id @default(cuid())
+  releaseItemId String
+  provider      ReleaseTracklistProvider
+  market        String?
+  payloadJson   Json
+  fetchedAt     DateTime                @default(now())
+  hash          String
+
+  releaseItem   ReleaseItem             @relation(fields: [releaseItemId], references: [id], onDelete: Cascade)
+
+  @@index([releaseItemId, provider, market, fetchedAt(sort: Desc)])
+  @@index([provider, market, fetchedAt(sort: Desc)])
+}
+
+enum MissingTracksCompareSource {
+  musicbrainz
+}
+
+model MissingTracksInMarket {
+  id                  String                    @id @default(cuid())
+  releaseItemId       String
+  homeMarket          String
+  compareSource       MissingTracksCompareSource
+  missingTracksJson   Json
+  computedAt          DateTime                  @default(now())
+  evidenceMode        String                    @default("confirmed")
+  evidencePayloadJson Json?
+
+  releaseItem         ReleaseItem               @relation(fields: [releaseItemId], references: [id], onDelete: Cascade)
+
+  @@unique([releaseItemId, homeMarket, compareSource])
+  @@index([homeMarket, compareSource, computedAt(sort: Desc)])
+}
+
+model MusicBrainzSearchCache {
+  id         String   @id @default(cuid())
+  cacheKey   String   @unique
+  title      String
+  artist     String
+  date       String?
+  trackCount Int?
+  payloadJson Json
+  isNegative Boolean  @default(false)
+  reason     String?
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([expiresAt])
+}
+
+model MusicBrainzTracklistCache {
+  id           String   @id @default(cuid())
+  mbid         String   @unique
+  payloadJson  Json?
+  snapshotHash String?
+  isNegative   Boolean  @default(false)
+  reason       String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([expiresAt])
+}
+
+model Like {
+  id            String      @id @default(cuid())
+  userId        String
+  releaseItemId String
+  
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  releaseItem   ReleaseItem @relation(fields: [releaseItemId], references: [id], onDelete: Cascade)
+
+  createdAt     DateTime    @default(now())
+
+  @@unique([userId, releaseItemId])
+}
+
+model Playlist {
+  id          String          @id @default(cuid())
+  name        String
+  description String?
+  userId      String
+  
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tracks      PlaylistTrack[]
+
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+}
+
+model PlaylistTrack {
+  id            String      @id @default(cuid())
+  playlistId    String
+  releaseItemId String
+  order         Int         @default(0)
+  
+  playlist      Playlist    @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  releaseItem   ReleaseItem @relation(fields: [releaseItemId], references: [id], onDelete: Cascade)
+
+  createdAt     DateTime    @default(now())
+
+  @@unique([playlistId, releaseItemId])
+}
+
+model PlayHistory {
+  id            String      @id @default(cuid())
+  userId        String
+  releaseItemId String
+  playedAt      DateTime    @default(now())
+  
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  releaseItem   ReleaseItem @relation(fields: [releaseItemId], references: [id], onDelete: Cascade)
+}
+
+model ReleaseMergeLog {
+  id              String   @id @default(cuid())
+  sourceIdA       String   // ID of first entity merged
+  sourceIdB       String   // ID of second entity merged
+  confidenceScore Float    // e.g. 0.0 to 1.0 logic
+  mergedAt        DateTime @default(now())
+  
+  // Could relate to a User if merging is manual
+  // userId       String?
+}

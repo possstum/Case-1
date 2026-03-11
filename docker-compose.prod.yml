@@ -1,0 +1,93 @@
+services:
+  postgres_prod:
+    image: postgres:15-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-antigravity_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-antigravity_supersecret}
+      POSTGRES_DB: ${POSTGRES_DB:-antigravity_prod}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-antigravity_user} -d ${POSTGRES_DB:-antigravity_prod}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis_prod:
+    image: redis:7-alpine
+    restart: always
+    command: redis-server --save 60 1 --loglevel warning
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata_prod:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  web:
+    build: 
+      context: .
+      dockerfile: Dockerfile
+    develop:
+      watch:
+        - action: rebuild
+          path: .
+          ignore:
+            - .git/
+            - .next/
+            - node_modules/
+            - pgdata_prod/
+            - redisdata_prod/
+            - coverage/
+            - test-results/
+            - playwright-report/
+            - .env
+            - .env.local
+            - .env.production
+    restart: always
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres_prod:
+        condition: service_healthy
+      redis_prod:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=${WEB_DATABASE_URL:-postgresql://antigravity_user:antigravity_supersecret@postgres_prod:5432/antigravity_prod}
+      - REDIS_URL=${WEB_REDIS_URL:-redis://redis_prod:6379}
+      # App Secrets - MUST BE OVERRIDDEN IN PRODUCTION
+      - NEXTAUTH_SECRET=${NEXTAUTH_SECRET:-CHANGE_ME_IN_PROD}
+      - NEXTAUTH_URL=${NEXTAUTH_URL:-http://localhost:3000}
+      - CRON_SECRET=${CRON_SECRET:-}
+      - YANDEX_SAFE_MODE=OFF
+      - ENABLED_SOURCES=${ENABLED_SOURCES:-yandex_music,youtube_music}
+      - SPOTIFY_CLIENT_ID=${SPOTIFY_CLIENT_ID:-}
+      - SPOTIFY_CLIENT_SECRET=${SPOTIFY_CLIENT_SECRET:-}
+      - APPLE_MUSIC_DEV_TOKEN=${APPLE_MUSIC_DEV_TOKEN:-}
+      - APPLE_MUSIC_DEVELOPER_TOKEN=${APPLE_MUSIC_DEVELOPER_TOKEN:-}
+      - YOUTUBE_API_KEY=${YOUTUBE_API_KEY:-}
+      - MISSING_RU_REFRESH_ENABLED=${MISSING_RU_REFRESH_ENABLED:-1}
+      - MISSING_RU_REFRESH_LIMIT=${MISSING_RU_REFRESH_LIMIT:-200}
+      - MISSING_RU_DEBUG_ENABLED=${MISSING_RU_DEBUG_ENABLED:-0}
+      - MISSING_RU_YANDEX_HOME_GAP_MODE=${MISSING_RU_YANDEX_HOME_GAP_MODE:-1}
+      - MISSING_RU_LIVE_SEARCH_ENABLED=${MISSING_RU_LIVE_SEARCH_ENABLED:-1}
+      - MISSING_RU_POLICY_ENABLE_YOUTUBE=${MISSING_RU_POLICY_ENABLE_YOUTUBE:-1}
+      - MISSING_RU_POLICY_ENABLE_YANDEX=${MISSING_RU_POLICY_ENABLE_YANDEX:-0}
+      - MUSICBRAINZ_USER_AGENT=${MUSICBRAINZ_USER_AGENT:-Antigravity/1.0 (https://example.com; antigravity@example.com)}
+      - MUSICBRAINZ_CACHE_TTL_DAYS=${MUSICBRAINZ_CACHE_TTL_DAYS:-14}
+      - MUSICBRAINZ_NEGATIVE_CACHE_TTL_MINUTES=${MUSICBRAINZ_NEGATIVE_CACHE_TTL_MINUTES:-20}
+      - MUSICBRAINZ_MAX_CONCURRENCY=${MUSICBRAINZ_MAX_CONCURRENCY:-1}
+      - MUSICBRAINZ_MIN_INTERVAL_MS=${MUSICBRAINZ_MIN_INTERVAL_MS:-1100}
+      - MUSICBRAINZ_RETRY_ATTEMPTS=${MUSICBRAINZ_RETRY_ATTEMPTS:-3}
+      - MUSICBRAINZ_RETRY_BASE_DELAY_MS=${MUSICBRAINZ_RETRY_BASE_DELAY_MS:-400}
+    command: ./scripts/docker-entrypoint.sh
+
+volumes:
+  pgdata_prod:
+  redisdata_prod:
