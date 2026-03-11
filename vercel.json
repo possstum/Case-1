@@ -1,0 +1,16 @@
+{
+  "crons": [
+    {
+      "path": "/api/cron/pipeline",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/missing-ru-youtube-backfill",
+      "schedule": "*/30 * * * *"
+    },
+    {
+      "path": "/api/cron/yandex-queue",
+      "schedule": "*/10 * * * *"
+    }
+  ]
+}

@@ -1,36 +1,78 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Antigravity
 
-## Getting Started
+Antigravity is a market-aware music availability and discovery app with a unified stream resolver and single global player UX.
 
-First, run the development server:
+## Runtime
+
+- Node.js: `>=22.0.0`
+- npm: `>=10`
+
+Use `.nvmrc`:
+
+```bash
+nvm use
+```
+
+## Local setup
+
+1. Install dependencies:
+
+```bash
+npm ci
+```
+
+2. Create local environment file:
+
+```bash
+cp .env.example .env.local
+```
+
+3. Start infra (PostgreSQL + Redis):
+
+```bash
+docker compose up -d db redis
+```
+
+4. Apply Prisma migrations:
+
+```bash
+npx prisma migrate deploy
+```
+
+5. Run app:
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+6. Validate runtime health:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+curl -s http://localhost:3000/api/health | jq
+npm run env:doctor
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+If `status` is `degraded`, check missing keys under `services.catalogPrimaryProviders.providers`.
 
-## Learn More
+For `docker-compose.prod.yml`, use `WEB_DATABASE_URL` / `WEB_REDIS_URL` to override container DSNs safely (without reusing host `DATABASE_URL` / `REDIS_URL`).
 
-To learn more about Next.js, take a look at the following resources:
+## Quality gates
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Architecture highlights
 
-## Deploy on Vercel
+- Catalog adapters: Spotify, Apple Music, YouTube, Yandex
+- Stream donor chain: YouTube -> VK -> Telegram -> SoundCloud
+- Market-aware availability matrix and missing-in-home discovery feeds
+- Unified playback through `/api/stream/resolve` only (no iframe/embed playback in player engine)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Operations
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Runbook: `docs/runbook.md`
+- Zero-to-live guide: `docs/zero-to-live.md`
